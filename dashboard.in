@@ -1,0 +1,79 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Explainable Cyber AI · Alert review lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6fb;color:#1b2540;font:14px/1.5 system-ui,sans-serif}main,header{max-width:1120px;padding:0 20px;margin:auto}nav{background:#171d39;color:white}header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{padding-block:18px}header b{font-size:18px}header span{color:#bfbfff}h1{font-size:clamp(26px,4vw,38px);letter-spacing:-1.3px;margin:24px 0 0}h2{font-size:17px;margin:0 0 8px}p{margin:4px 0 12px;color:#505d79}button,select{background:white;color:#333963;padding:8px 11px;border-radius:8px;border:1px solid #cdd2e4;font:inherit;font-weight:550;cursor:pointer;max-width:100%}button:hover{background:#eeeaff}#save{background:#5544cc;color:white;border:none;padding:11px 16px}section,details{background:white;padding:20px;border-radius:16px;border:1px solid #dfe2ed;min-width:0}.grid{display:grid;grid-template-columns:290px 1fr;gap:16px;margin:16px 0}#queue{max-height:457px;overflow:auto;margin-top:10px}#queue button{display:flex;justify-content:space-between;width:100%;border:0;text-align:left;align-items:center;margin:3px 0;padding:10px}#queue button[aria-pressed=true]{background:#eeeaff;color:#4432be}small,footer{font-weight:400;color:#54607a;font-size:13px}strong{font-size:29px;display:block;font-variant-numeric:tabular-nums}.stats{display:flex;gap:16px;justify-content:space-between;background:#f4f3ff;margin:14px 0;border-radius:12px;padding:15px;flex-wrap:wrap}.feature{display:grid;grid-template-columns:1fr 1.15fr 72px;align-items:center;gap:14px;border-bottom:1px solid #eff0f7;padding:10px 0}.track{position:relative;height:16px;background:linear-gradient(90deg,#f2f4fa 49.6%,#9aa2ba 49.6% 50.4%,#f2f4fa 50.4%);border-radius:4px}.track i{position:absolute;height:100%;border-radius:3px}input{width:100%;accent-color:#5841c8;display:block;margin:5px 0}output{float:right;font-weight:bold}.pos{color:#5740c0}.neg{color:#007769}.feature b{text-align:right}table{width:100%;text-align:right;border-collapse:collapse}th,td{padding:10px 6px;border-bottom:1px solid #e7e8f3}th:first-child,td:first-child{text-align:left}.scroll{overflow:auto}summary{font-weight:600;cursor:pointer}details{margin:16px 0}footer{padding-bottom:25px}.tip{margin-top:14px} @media(max-width:760px){.grid{grid-template-columns:1fr}#queue{max-height:155px}.feature{grid-template-columns:1.25fr 1fr 60px;gap:8px}main,header{padding-inline:12px}section{padding:14px}strong{font-size:22px}table{font-size:12px}header span{font-size:12px}}
+</style>
+<nav><header><b>◈　Explainable Cyber AI</b><span>Offline lab　/　Synthetic alerts</span></header></nav>
+<main><div class="row"><div><h1>Why was this alert flagged?</h1><p>Explore 1,000 simulated alerts and see what changes the escalation score.</p></div><button id="save">Export original scores ↓</button></div>
+<div class="grid"><section><h2>Alert queue</h2>
+<select id="filter" aria-label="Filter by model outcome"><option value="all">All alerts</option><option value="fp">False alarms</option><option value="fn">Missed escalations</option><option value="tp">Correct escalations</option><option value="tn">Correct dismissals</option><option value="diff">Model vs. rule</option></select>
+<p id="count"></p><div id="queue"></div></section>
+<section><div class="row"><h2 id="title"></h2><button id="reset">Reset inputs</button></div><p id="status"></p>
+<div class="stats" aria-live="polite"><div>Reference<strong id="base"></strong></div><div>Original<strong id="before"></strong></div><div>Current score<strong class="pos" id="score"></strong></div><div>At 50%<strong id="action"></strong></div></div>
+<div class="row"><h2>Impact on current score</h2><small><b class="neg">← Lower</b> · percentage points · <b class="pos">Higher →</b></small></div>
+<div id="features"></div>
+<p class="tip" id="reason"></p><small>Adjust any slider to test a hypothetical alert. The queue, export and benchmark keep the original values. Maintenance match uses 1 for yes and 0 for no.</small></section></div>
+<section><h2>Test results · 346 simulated escalations and 654 dismissals</h2><div class="scroll"><table><thead><tr><th>Method</th><th>Detected</th><th>Missed</th><th>False alarms</th><th>Precision</th><th>Recall</th></tr></thead><tbody id="results"></tbody></table></div>
+<p class="tip">The labels come from a fictional reviewer policy. These results measure agreement with that policy, not real threat detection.</p></section>
+<details><summary>How the explanation works</summary><p>A logistic regression model learned from 5,000 synthetic reviews. The reference is its prediction at the average training inputs. Each bar is a Shapley contribution relative to that reference. The calculation evaluates all 32 combinations of the five inputs, substituting reference values for omitted inputs. The contributions plus the reference equal the displayed score before rounding.</p><p>Bars use a common scale within each alert. The reference may contain fractional values. A contribution describes the model’s calculation, not a causal effect. The severity rule escalates at 7 out of 10. All inputs and observations are simulated.</p></details>
+<footer>Faisal Rahman · Research prototype · Independent validation pending</footer></main>
+<script>
+const D=/*DATA*/
+const $=id=>document.getElementById(id),pct=x=>(100*x).toFixed(1)+'%',nameOf=r=>'AL-'+String(r[0]).padStart(4,'0')
+function predict(x){
+ const z=x.reduce((v,n,i)=>v+(n-D.mean[i])*D.weight[i],D.base)
+ return 1/(1+Math.exp(-z))
+}
+function explain(x){
+ const p=Array.from({length:32},(_,mask)=>predict(x.map((v,i)=>mask&(1<<i)?v:D.mean[i])))
+ return x.map((_,i)=>{
+  let sum=0
+  for(let s=0;s<32;s++)if(!(s&(1<<i))){
+   const k=s.toString(2).split('1').length-1
+   sum+=(p[s|(1<<i)]-p[s])/[5,20,30,20,5][k]
+  }
+  return sum
+ })
+}
+const outcome=r=>(Number(r[3]>=.5)===r[2]?'t':'f')+(r[3]>=.5?'p':'n')
+let selected,items
+$('features').innerHTML=D.names.map((n,i)=>'<div class="feature"><label>'+n+' <output id="o'+i+'"></output><input aria-label="'+n+'" id="x'+i+'" type="range" min="'+D.mins[i]+'" max="'+D.limits[i]+'"></label><div class="track"><i id="bar'+i+'"></i></div><b id="impact'+i+'"></b></div>').join('')
+function update(){
+ const x=D.names.map((_,i)=>+$('x'+i).value),p=predict(x),a=explain(x),m=Math.max(...a.map(Math.abs),.001)
+ $('score').textContent=pct(p)
+ $('action').textContent=p>=.5?'Escalate':'Dismiss'
+ a.forEach((v,i)=>{
+  $('o'+i).textContent=x[i]
+  const w=Math.abs(v)*50/m
+  $('bar'+i).style.cssText='width:'+w+'%;left:'+(v<0?50-w:50)+'%;background:'+(v<0?'#108572':'#6851d4')
+  $('impact'+i).textContent=(v>0?'+':'')+(100*v).toFixed(2)
+  $('impact'+i).className=v<0?'neg':'pos'
+ })
+ const j=a.findIndex(v=>Math.abs(v)===m)
+ $('reason').textContent=j<0?'Near the reference score.':D.names[j]+' has the largest contribution. It '+(a[j]>0?'raises':'lowers')+' the score by '+(100*m).toFixed(2)+' percentage points relative to the reference.'
+}
+function select(r){
+ selected=r
+ $('title').textContent=nameOf(r)+' · '+(r[3]>=.5?'Flagged':'Dismissed')
+ $('status').textContent='Simulated reviewer would '+(r[2]?'escalate':'dismiss')+' · Severity rule would '+(r[1][0]>=7?'escalate':'dismiss')
+ $('base').textContent=pct(predict(D.mean));$('before').textContent=pct(r[3])
+ D.names.forEach((_,i)=>{$('x'+i).value=r[1][i]})
+ for(const b of $('queue').children)b.setAttribute('aria-pressed',String(items[+b.dataset.index]===r))
+ update()
+}
+function list(){
+ const f=$('filter').value
+ items=D.rows.filter(r=>f==='all'||outcome(r)===f||(f==='diff'&&(r[3]>=.5)!==(r[1][0]>=7))).sort((a,b)=>b[3]-a[3])
+ $('count').textContent=items.length+' alerts · highest score first'
+ $('queue').innerHTML=items.map((r,i)=>'<button data-index="'+i+'"><span>'+nameOf(r)+'<br><small>Severity '+r[1][0]+'/10</small></span>'+pct(r[3])+'</button>').join('')
+ $('queue').scrollTop=0;select(items[0])
+}
+$('queue').onclick=e=>{const b=e.target.closest('button');if(b)select(items[+b.dataset.index])}
+$('features').oninput=update;$('filter').onchange=list;$('reset').onclick=()=>select(selected)
+$('results').innerHTML=[D.model,D.rule].map(([tn,fp,fn,tp],i)=>'<tr><td>'+(i?'Severity ≥ 7':'Model ≥ 50%')+'</td><td>'+[tp,fn,fp,pct(tp/(tp+fp)),pct(tp/(tp+fn))].join('</td><td>')+'</td></tr>').join('')
+function csv(){
+ return 'id,severity,sensors,unusual,importance,maintenance,label,score,model,rule,reference,severity_delta,sensors_delta,unusual_delta,importance_delta,maintenance_delta\n'+D.rows.map(r=>[nameOf(r),...r[1],r[2],r[3],+ (r[3]>=.5),+ (r[1][0]>=7),predict(D.mean),...explain(r[1])].join(',')).join('\n')
+}
+$('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv()],{type:'text/csv'}));a.download='alert-explanations.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)}
+list()
+</script></html>
